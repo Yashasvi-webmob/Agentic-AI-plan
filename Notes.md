@@ -3,6 +3,100 @@
 Things I actually found out while building, in plain words. Newest day first.
 
 ---
+## Day 6: Streaming (SSE) and time-to-first-token
+
+### What I built (`day06/`)
+- `main.py`: sends one streamed request and writes every raw line to `response.txt`, so I can read the stream as it really is.
+- `by_hand_parser.py`: `httpx.stream` plus `iter_lines()`. I parse the `data: ` lines myself, print the text as it arrives, and time four points (first event, first reasoning, first content, total).
+- `sdk_stream.py`: the same thing with `client.chat.completions.create(..., stream=True)`.
+- Same prompt in all runs: "last battle of Napoleon, answer in about 150 words". Every run is a fresh `uv run`, so a new process and a new connection each time.
+
+### What the stream looks like (Groq, `gpt-oss-20b`)
+Proof: the 893-line capture in `response.txt` (1 role event + 127 reasoning + 764 content + 1 final), and the same shape in every later run.
+- Each event is a line `data: {json}` followed by a blank line. The stream ends with `data: [DONE]`, which is not JSON, so check for it before `json.loads`.
+- Order: one event with `delta {"role": "assistant", "content": ""}`, then `delta {"reasoning": "..."}` events, then `delta {"content": "..."}` events. Reasoning and content never mix.
+- The last event has `delta: {}`, the `finish_reason`, and `usage`. I didn't pass `stream_options` and `usage` was still there in all 14 timed runs. With `stream_options={"include_usage": True}` it comes twice: on the finish chunk, and again on one extra last chunk whose `choices` is empty (test: 54 chunks, usage on chunks 52 and 53, chunk 53 had `choices=[]`). So `if not chunk.choices: continue` is needed, and the usage check must come before it.
+- Keys are missing, not empty. A reasoning event has no `content` key and a content event has no `reasoning` key. Use `.get()`.
+- In the OpenAI SDK, `reasoning` is not a typed field. `getattr(delta, "reasoning", None)` reads it. Some providers send a last chunk with empty `choices`, so guard with `if not chunk.choices: continue`.
+- `httpx.post` does not stream. Use `with httpx.stream(...) as r:`. If the status is an error, call `r.read()` before `r.text`.
+- Backend analogy: this is a chunked HTTP response read line by line, like `res.on("data")` in Node. TTFT is time-to-first-byte.
+
+### The 10 short-answer runs (all times in seconds from just before the request)
+Setups: **A** = SDK, default reasoning effort, temperature 0.8. **B** = SDK, `reasoning_effort="low"`, no temperature. **C** = by-hand httpx, `reasoning_effort="low"`.
+
+| Run | Reasoning tokens | Output tokens | `queue_time` | First event | First content | Total | Server `total_time` | Left over* |
+|---|---|---|---|---|---|---|---|---|
+| A1 | 737 | 948 | 0.364 | 1.028 | 1.881 | 2.120 | 1.042 | 0.71 |
+| A2 | 108 | 307 | 0.374 | 0.738 | 0.765 | 0.986 | 0.378 | 0.23 |
+| A3 | 72 | 274 | 0.316 | 0.561 | 0.597 | 0.770 | 0.295 | 0.16 |
+| A4 | 93 | 291 | 0.052 | 0.237 | 0.347 | 0.564 | 0.333 | 0.18 |
+| B1 | 14 | 263 | 0.368 | 1.016 | 1.021 | 1.183 | 0.278 | 0.54 |
+| B2 | 6 | 235 | 0.285 | 0.553 | 0.555 | 0.691 | 0.254 | 0.15 |
+| B3 | 10 | 223 | 0.368 | 0.710 | 0.712 | 1.009 | 0.234 | 0.41 |
+| B4 | 10 | 251 | 0.157 | 0.370 | 0.373 | 0.610 | 0.261 | 0.19 |
+| C1 | 6 | 248 | 0.368 | 0.652 | 0.653 | 0.836 | 0.275 | 0.19 |
+| C2 | 10 | 272 | 0.304 | 0.558 | 0.559 | 0.834 | 0.307 | 0.22 |
+
+*Left over = my total minus `queue_time` minus the server's `total_time`. It is the part of the wait that is not the server working. It assumes the two server numbers add up, which is approximate.
+
+### What the runs showed (with the proof)
+1. **Reasoning effort decides how much thinking there is.** Default: 72-737 reasoning tokens (26-78% of the output). Low: 6-14 (2-5%). The earlier runs went from 6 to 959 on nearly the same prompt. Caveat: between A and B I changed effort and removed temperature at the same time, so strictly I can't separate them. The size of the drop makes effort the likely cause.
+2. **At low effort, first event, first reasoning and first content are the same moment.** They are 1-5 ms apart in all 6 low runs. At default effort the gap from first reasoning to first content was 0.82, 0.03, 0.04 and 0.11 s. The 0.82 s one is A1, the 737-token run. If the UI hides the reasoning, the user waits for first content, not first event. That is the TTFT that matters.
+3. **Most of the wait is before the first byte.** In the 6 low runs the first event came at 61-86% of the total (0.37 of 0.61 s, 1.02 of 1.18 s).
+4. **Generation is fast.** `completion_tokens / completion_time` is about 890-980 tokens/s in every run. A 250-token answer takes about 0.25 s. So streaming barely helps for a 150-word answer.
+5. **Streaming moves the first byte, not the end.** Median total: 0.84 s at low effort (6 runs), 0.88 s at default (4 runs), and about 0.87 s non-streaming (weekend build). All about equal.
+6. **`queue_time` varies and sets the floor.** It was 0.28-0.37 s in 8 of 10 runs, and 0.05 and 0.16 s in the other two. Those two gave the two fastest first events (0.237 and 0.370 s). In all 10 runs the first event came at least 0.18 s after `queue_time`. But with `queue_time` near 0.37, the first event ranged from 0.65 to 1.03 s, so `queue_time` is only part of it.
+7. **Part of the wait is not the server.** "Left over" was 0.15-0.71 s, median about 0.21 s, and 6 of 10 runs were 0.15-0.23 s. Each run is a fresh process, so each number includes DNS, TCP and TLS setup, which fits a typical 0.2 s. I did not measure the handshake alone, so I don't know the cause of the bigger values (0.71, 0.54, 0.41).
+8. **By-hand parsing and the SDK are the same speed.** httpx: first content 0.65 and 0.56 s, total 0.84 and 0.83 s. SDK at low: median first content 0.63 s, median total 0.85 s. The difference is far smaller than the run-to-run spread (0.37-1.02 s for first content), so I can't see any parsing cost. Only 2 httpx runs against 4 SDK runs.
+9. **Low effort cuts the billed output.** Average output tokens: about 455 at default (4 runs) and about 249 at low (6 runs). Reasoning is billed as output. The total time was not clearly different, but the worst case was shorter (2.12 s at default, 1.18 s at low). That is a small sample.
+10. **Low effort made the answers longer.** 1046-1213 characters at low, against 905-960 at default. That is about 170-200 words against about 150 asked. Possibly less thinking means the length instruction is followed less well, but it is one prompt and I haven't tested that.
+
+### Long answers: 4 runs with the prompt changed to "about 400 words" (low effort)
+`prompt_tokens` stayed at 99, which fits a prompt where only the number changed. **L1, L2** = by-hand httpx, **L3, L4** = SDK.
+
+| Run | Reasoning tokens | Output tokens | `queue_time` | First event | First content | Total | Server `total_time` | Left over | Chars |
+|---|---|---|---|---|---|---|---|---|---|
+| L1 | 26 | 966 | 0.316 | 0.983 | 1.019 | 2.110 | 1.087 | 0.71 | 4386 |
+| L2 | 6 | 842 | 0.369 | 0.580 | 0.606 | 1.473 | 0.904 | 0.20 | 3945 |
+| L3 | 25 | 834 | 0.520 | 1.016 | 1.022 | 1.881 | 0.868 | 0.49 | 4075 |
+| L4 | 13 | 1082 | 0.297 | 0.689 | 0.693 | 1.754 | 1.228 | 0.23 | 4895 |
+
+11. **The first byte does not depend on the answer length.** First event: 0.58-1.02 s on long answers, 0.37-1.02 s on short ones. The wait before the first byte is the same.
+12. **The total grows with the number of tokens.** Total: 1.47-2.11 s (median of the short runs: 0.84 s). Speed was again about 890-970 tokens/s (`completion_tokens / completion_time`), so the extra 600-800 tokens cost about 0.7-0.9 s of generation. The "left over" part looks the same as before (0.20-0.71 s).
+13. **Here streaming pays off.** The first text appeared at 0.61-1.02 s, while the whole answer took 1.47-2.11 s. A non-streaming call would show nothing until the end, so streaming saved 0.86-1.09 s (total minus first content). First content came at 40-54% of the total, against 61-86% for first event on short answers. Day 7 is about exactly this, sending the stream on to a client.
+14. **Reasoning stayed tiny at low effort:** 6-26 tokens, under 3% of the output, even on 800-1000 token answers.
+15. **The model ignored the length I asked for.** 3945-4895 characters is roughly 650-800 words, about 1.6-2x the 400 I asked for. On the 150-word prompt it was 1.1-1.3x. The format also drifted into headings, bullet lists and a closing summary. A length instruction in the prompt is a request, like the format rule on Day 4. To control length use `max_tokens`, and check the real count.
+
+### What I can't say yet
+- What the 0.4-0.7 s extra on some runs is (0.71 s in A1 and L1, 0.54 s in B1, 0.49 s in L3, 0.41 s in B3). Reasoning chunks also seem to arrive in bursts (A2: 108 reasoning tokens within 26 ms), so differences under about 50 ms mean nothing.
+- Whether low effort really causes the longer answers. It is one prompt, and A vs B changed temperature too.
+
+### Wrong facts in the answers (I checked these from memory, so verify against a source)
+- "Exiled to Saint-Helier / St. Helier" in 3 of 10 runs (A3, A4, B2). Saint Helier is the capital of Jersey. The island is Saint Helena. Same error as before.
+- Napoleon "rallied/assembled a coalition" of Austria, Prussia, Britain and others (B2, B3, C1). The coalition was his enemy. C2 gives him troops from Italy, Spain and Germany, but his army was almost all French.
+- "Abdicated on 22 July" (B1). It was 22 June.
+- The Congress of Vienna "reshaped Europe" as a result of Waterloo (A1, A2, A4, C1, C2). Its Final Act was signed on 9 June 1815, before the battle.
+- A4 has the Imperial Guard broken by a Prussian counterattack. The Allied infantry beat it back.
+- **The longer answers had more invented detail.** L1: the army "crossed the River Sambre near Liège" (the crossing was at Charleroi, and Liège is on the Meuse), Ney "led the right flank" and Grouchy "commanded I Corps" (Ney had the left wing and I Corps was d'Erlon's), and the Prussians "mistakenly believing Grouchy had betrayed Napoleon". L2: the "Sixth Coalition" (it was the Seventh), Russian and Austrian armies fighting at Waterloo, and "Napoleon himself was captured on the battlefield" (he fled, abdicated, and surrendered weeks later). L3: a "Redan" as the centre of Wellington's line (I know of no such thing at Waterloo). L4: Napoleon "crowned king again", a "failed coup in France in 1815", "Jemappes" as a village at the battlefield (that is a different battle, in 1792), and "Sir Arthur Wellesley" listed as if he were not Wellington. More text means more specific names and places to get wrong, and they sound as sure as the true ones. Four runs can't give a rate.
+- Lowering reasoning effort did not fix the facts. Same pattern as Days 4-5: a confident, fluent answer and wrong details.
+
+### Bugs I hit
+- `r.status_code()`: it is an int, not a method.
+- `if line not None:` is a syntax error, and `payload == None` should have been `== "[DONE]"`.
+- I stored the event dict where I wanted `time.perf_counter()`.
+- I nested the whole loop body under `if t_first_event`, so only the first event was processed.
+- I stamped the wrong timestamp variable and appended reasoning text to the answer.
+- `text = delta.get("content")` sat inside the reasoning `if`, so the first event gave `UnboundLocalError`.
+- With `max_tokens=900` the reasoning used 898 tokens and `finish_reason` was `length` with no answer. 2000 leaves room.
+- In the SDK version I left httpx-style code in the loop (`chunk.status_code`), and I forgot the `main()` call, so the script ran and printed nothing.
+
+### Still to check
+- [x] Run both scripts with "in about 400 words": the total grew (1.47-2.11 s) and the first event did not (0.58-1.02 s)
+- [x] Add `stream_options={"include_usage": True}`: `usage` appears twice, the second time on an extra chunk with empty `choices`
+- [ ] Time DNS, TCP and TLS alone (e.g. `curl -w "%{time_connect} %{time_appconnect}"`) to see how much of the "left over" is connection setup.
+- [ ] Run the default-effort and low-effort setups the same number of times, changing only `reasoning_effort`.
+
+---
 ## Week 1 summary: what changed how I think about LLM APIs
 
 Seven things from Days 1-5 and the weekend build, each with the day it came from.
