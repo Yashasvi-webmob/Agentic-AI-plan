@@ -3,6 +3,36 @@
 Things I actually found out while building, in plain words. Newest day first.
 
 ---
+## Day 7: Streaming through a server (Node proxy)
+
+**What I built:** `day07/server.js`, a small Express server. `POST /chat` sends my prompt to Groq with `stream: true` and hands the stream back to the client as it arrives. It never reads the events, so the client sees the same `data:` lines and the `[DONE]` at the end.
+
+**Things to remember**
+- Test with `curl -N`. Without `-N` curl buffers, and it looks like streaming is broken.
+- Check `upstream.ok` *before* sending the event-stream headers. After `writeHead(200)` the status can't change. Error before = a JSON reply. Error after = just end the response.
+- The proxy doesn't know the client left unless I listen for it. Use `res.on("close")` and check `res.writableFinished` (false = client left early). Not `req`: its close fires early, once the body is read.
+- To stop the upstream call: an `AbortController`, give its `signal` to `fetch`, call `controller.abort()`. Set up the listener *before* the fetch, because the wait for the first byte is 0.4-1 s and the client can leave in it.
+- My 3 bugs: `controller.abort` without `()` (just names the function), no `signal` in the fetch, no `return` after the error reply. Result: the log said "aborting" and nothing was aborted.
+- Why it matters (test run, curl cut off at 1 s): with the abort not working, the client left at 45 chunks and the proxy still read on to 1,959. With it working the proxy stopped at the cut-off (328 chunks). Those extra chunks are tokens nobody reads. I should re-run this on my own file to get my own numbers.
+- There are two ways to leave. After the first byte: an `AbortError` while reading the body, headers already sent. Before the first byte (`-m 0.3`): the `AbortError` comes from `fetch` itself, 0 chunks, nothing sent. For an `AbortError` the `catch` just returns, because it isn't a failure.
+- A normal finish: `writableFinished` is true, so no abort and no "client left" log.
+- Backpressure: I tried `curl --limit-rate 5k`. `res.write()` never returned false and the buffer peaked at about 2 KB. The proxy read the whole answer (about 400 KB, the JSON around every token makes it big) in about a second, and the OS socket buffers held it. So I can't see it on localhost with an LLM answer. It matters for big streams or many slow clients.
+- `stream.pipeline(Readable.fromWeb(upstream.body), res)` does backpressure and cleanup for me. My run: `curl -m 0.1` and `-m 0.3` both left after 0 chunks (before the first byte, so only the `fetch` `AbortError`). `-m 1` left after 554 chunks, and the pipeline rejected with `ERR_STREAM_PREMATURE_CLOSE`. The chunk count was 554 on both log lines and `source destroyed: true`, so reading stopped exactly when the client left. I still need the `AbortController` for the wait before the first byte, because the pipeline hasn't started yet. And no `res.end()`, the pipeline ends the response.
+- Link to agents: a cancelled request should cancel the whole chain behind it (model calls, later tool calls too), like request-scoped cancellation in Node.
+
+**Mistakes that cost time**
+- Port 4000 was taken by my other project (ORYX backend). Express 5 `app.listen` passes the error to the callback instead of throwing, so my "Listening" message printed and the process quietly exited. Check `err` in the callback, or `ss -ltnp | grep 4000`.
+- No auto-reload: a server I started earlier kept running the old code. Restart after each edit, or use `node --watch`.
+- Small ones: `res.status(400)`, not `res.statusCode(400)`. `req.body` is undefined without a JSON body, so `req.body?.prompt`. `fetch` needs `method: "POST"` and `JSON.stringify(...)` for the body. `true`, not `True`. `const text = await upstream.text()`, I forgot to keep the result. `npm install http` only installs a placeholder, the built-in is `node:http`.
+- Malformed JSON gives Express's HTML error page with a stack trace. Later: a JSON error handler.
+
+**Still to check**
+- [ ] Re-run the no-abort experiment on my own file and write down my own numbers.
+- [x] Swap my loop for `pipeline` and repeat the cut-offs (done: 0, 0 and 554 chunks, `source destroyed: true`)
+- [ ] A JSON error handler, and the `listen` error check.
+- [ ] Log `finish_reason` and `usage` from the last event on a normal finish.
+
+---
 ## Day 6: Streaming (SSE) and time-to-first-token
 
 ### What I built (`day06/`)
