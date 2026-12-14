@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+*api_key*.txt
 
 # Python virtualenvs and caches
 .venv/

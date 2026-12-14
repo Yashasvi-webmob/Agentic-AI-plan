@@ -26,13 +26,27 @@ https://claude.ai/artifact/1jeJSL6LVrPWyQB8pJnnHw (doc ID `05f439c5-a05c-4d47-ba
 When I report finished work:
 1. If Claude Docs tools are available in this session, update the doc directly: mark the day in its week table (e.g. "Day 2 (done Oct 22)"), update the Current status section, and add a row at the top of the Progress log (Date | Day(s) | What was done | Notes / carried over).
 2. If they aren't available, add the same row to `PROGRESS.md` in the repo root (create it if missing, newest first) and remind me that the doc needs syncing.
+3. Pace check, every time. The goal is to finish the whole roadmap by **Apr 30, 2027** at the latest, covering at least 80% of it. Count units (60 weekdays + 12 weekend builds = 72) from the Progress log dates and report:
+   - units done and remaining;
+   - the rate over the last 3 weeks and overall since Oct 21, 2026;
+   - the projected finish at the 3-week rate, and the rate needed to finish by Apr 30;
+   - whether that's on track, plus one concrete fix if it isn't.
 
-## Current status (as of Dec 3, 2026)
+   Put one "Pace" line in the doc's Current status (or in `PROGRESS.md`), and give a sentence or two in chat. Baseline on Dec 7, 2026: 8/72 done, 1.33 units/week, projected finish about Nov 2027; needs about 3.3/week for full scope or 2.7/week for 80%.
 
-- Days 1–7 and the Week 1 weekend build done: API basics, Python for Node devs (logstat CLI), asyncio and rate limits, prompting (versioned prompt files, v1 vs v2), a multi-turn chat CLI with token estimation and trimming to a budget, Chat CLI v1 in `week01-build/` (config file, one JSONL log line per call with tokens, latency and would-be cost, a session summary, `logstat.py`, README), Day 6 streaming in `day06/` (raw SSE capture, a by-hand httpx parser and an OpenAI SDK version, each timing first event, first reasoning, first content and total), and the Day 7 Node proxy in `day07/` (Express server that forwards the Groq stream with `stream.pipeline` and aborts the upstream call when the client leaves).
-- Next: Week 2, Day 8 (structured outputs: JSON mode, schema-constrained output, why JSON breaks; extract fields from 20 messy texts into JSON and count failures).
-- Week dates were reset on Nov 17 (after Day 5; the first reset was Oct 21): Week 1 ran Oct 21 – Nov 22, Week 2 starts Nov 23, Week 12 ends Feb 7, 2027. Day 6 was finished on Nov 30, after the planned Week 2 start, so the dates have not been reset again yet. The next reset happens after Week 2 is finished, not before.
-- Findings live in `Notes.md` (newest first; the Day 7 proxy entry is at the top, then Day 6 streaming, then the Week 1 summary page).
-- Open (optional): Day 3 cold-start check, Day 4 v1 rerun at 1.5, a real 429 test of the failed-call path in `week01-build`, a source for the prices in its `config.json`, and from Day 6: time DNS/TCP/TLS alone, and compare default vs low `reasoning_effort` changing only that setting; from Day 7: a JSON error handler, a `listen` error check, logging `finish_reason` and `usage` in the proxy, and own numbers for the no-abort case. `day06/` and `day07/` are not committed yet.
+## Keeping days to about an hour
 
+- Split each day's task into **Core** (must do, fits about 1 hour) and **Stretch** (optional, skip it when time runs out). The day is done when Core works and Notes.md has 3–5 bullets.
+- No extra experiment variants or reruns beyond Core unless I ask. Optional ideas go on a single backlog, not into "carried over".
+- Keep Progress log cells to about 2 sentences.
+- Compress topics that overlap my backend experience (backoff/idempotency, contextvars, queues, Redis state, notes-only days) to a short concept check plus the core task.
 
+## Current status (as of Dec 14, 2026)
+
+- Days 1–8 and the Week 1 weekend build done: API basics, Python for Node devs (logstat CLI), asyncio and rate limits, prompting (versioned prompt files, v1 vs v2), a multi-turn chat CLI with token estimation and trimming to a budget, Chat CLI v1 in `week01-build/` (config file, one JSONL log line per call with tokens, latency and would-be cost, a session summary, `logstat.py`, README), Day 6 streaming in `day06/` (raw SSE capture, a by-hand httpx parser and an OpenAI SDK version), the Day 7 Node proxy in `day07/` (Express server that forwards the Groq stream with `stream.pipeline` and aborts the upstream call when the client leaves), and the Day 8 structured-output extractor in `day08/` (`extract.py --mode prompt|schema` over 19 messy incident messages; results in `results_<mode>.jsonl`).
+- Day 8 results: prompt mode 5 ok / 14 not_json (13 were valid JSON inside code fences), schema mode 17 ok / 2 api_error. Groq's `json_schema` with gpt-oss-20b checks the finished output and returns a 400 `json_validate_failed`; it does not constrain tokens. Required fields led to invented values (every severity).
+- Next: Week 2, Day 9 (Pydantic, retry with error feedback; a validate-then-retry loop that logs every failure reason). Day 9 can reuse `day08/texts.jsonl` and turn its `api_error` and `bad_shape` cases into retries. Then Day 10 (compressed) and the Week 2 build (FastAPI extractor service).
+- Pace (Dec 14): 9/72 units done, 1.0 units/week over the last 3 weeks, projected finish about Mar 2028; needs about 3.6/week (full) or 2.8/week (80%) to finish by Apr 30, 2027. Target: Days 9, 10 and the Week 2 build before Dec 20.
+- Week dates were reset on Nov 17 (after Day 5; the first reset was Oct 21): Week 1 ran Oct 21 – Nov 22, Week 2 starts Nov 23, Week 12 ends Feb 7, 2027. The next reset happens after Week 2 is finished, not before.
+- Findings live in `Notes.md` (newest first; Day 8 at the top, then Day 7, Day 6, then the Week 1 summary page).
+- Optional backlog: Day 3 cold-start check, Day 4 v1 rerun at 1.5, a real 429 test of the failed-call path in `week01-build`, a source for the prices in its `config.json`; Day 6: time DNS/TCP/TLS alone, compare default vs low `reasoning_effort`; Day 7: a JSON error handler, a `listen` error check, logging `finish_reason` and `usage` in the proxy, own numbers for the no-abort case; Day 8: strip code fences and recount prompt mode.

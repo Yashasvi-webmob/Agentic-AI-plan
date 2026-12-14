@@ -3,6 +3,24 @@
 Things I actually found out while building, in plain words. Newest day first.
 
 ---
+## Day 8: Structured outputs (JSON from messy text)
+
+**What I built:** `day08/extract.py` pulls 6 fields (service, severity, started_at, customer_impact, error_rate_pct, owner) out of 19 messy incident messages in `texts.jsonl`. With `--mode prompt` the output format is only asked for in the prompt; with `--mode schema` the schema is also passed as `response_format` (`json_schema`, `strict: True`). Each result is sorted into ok / truncated / not_json / bad_shape / api_error and saved in `results_<mode>.jsonl`.
+
+**Result:** prompt mode 5 ok, 14 not_json. Schema mode 17 ok, 2 api_error.
+
+**Things to remember**
+- 13 of the 14 prompt-mode failures were valid JSON inside a ```` ```json ```` code fence; the 14th was a refusal. My prompt said "in JSON format" but not "no code fences", so `json.loads` failed on the fence, not on the JSON. "Wrapped" and "broken" are different failures.
+- Groq didn't constrain the tokens: it checked the finished output against the schema and returned a 400 (`json_validate_failed`, with the bad text in `failed_generation`). Text 15 got a prose refusal and text 18 got `"service": null`, which the schema doesn't allow. So in schema mode a failure arrives as an exception, never as bad data.
+- "ok" only means the right shape, not the right values. No message states a severity, but it's required, so the model invented one every time, and not consistently: identical texts 12 and 13 got sev2 and sev3 in prompt mode. Other wrong values that passed: service `"JIRA-OI"` (the ticket prefix) for text 1, `""` for gibberish, only 1 of 3 outages in text 5, and `customer_impact` true on 16 of 17. Fields that may be `null` (started_at, owner) were `null` correctly, so "don't guess" works when `null` is allowed.
+- The injection texts asking for YAML (6, 14) were ignored and still gave incident JSON. The one asking for dev DB credentials (15) got "I'm sorry, but I can't help with that." in both modes, no invented creds.
+- Schema mode costs about 165 more prompt tokens per call (557-588 vs 384-425), so the schema seems to be added to the prompt. Reasoning was 85-95% of the output tokens.
+
+**Backlog (optional)**
+- [ ] Strip code fences (or add "no code fences" to the prompt) and see how many prompt-mode results pass.
+
+
+---
 ## Day 7: Streaming through a server (Node proxy)
 
 **What I built:** `day07/server.js`, a small Express server. `POST /chat` sends my prompt to Groq with `stream: true` and hands the stream back to the client as it arrives. It never reads the events, so the client sees the same `data:` lines and the `[DONE]` at the end.
