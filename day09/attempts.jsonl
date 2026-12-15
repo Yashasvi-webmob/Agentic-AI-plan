@@ -1,0 +1,5 @@
+{"id": "1", "attempt": 1, "outcome": "ok_on_1", "tokens": 984, "errors": null}
+{"id": "2", "attempt": 1, "outcome": "invalid", "tokens": 863, "errors": [{"type": "json_invalid", "loc": [], "msg": "Invalid JSON: expected value at line 1 column 1", "input": "```json\n{\n  \"service\": \"login api\",\n  \"severity\": \"sev3\",\n  \"started_at\": null,\n  \"customer_impact\": true,\n  \"error_rate_pct\": null,\n  \"owner\": null\n}\n```", "ctx": {"error": "expected value at line 1 column 1"}}]}
+{"id": "2", "attempt": 2, "outcome": "ok_on_2", "tokens": 752, "errors": null}
+{"id": "3", "attempt": 1, "outcome": "invalid", "tokens": 882, "errors": [{"type": "json_invalid", "loc": [], "msg": "Invalid JSON: expected value at line 1 column 1", "input": "```json\n{\n  \"service\": \"unknown\",\n  \"severity\": \"sev3\",\n  \"started_at\": null,\n  \"customer_impact\": false,\n  \"error_rate_pct\": null,\n  \"owner\": null\n}\n```\n", "ctx": {"error": "expected value at line 1 column 1"}}]}
+{"id": "3", "attempt": 2, "outcome": "ok_on_2", "tokens": 839, "errors": null}

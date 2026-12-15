@@ -1,0 +1,21 @@
+[project]
+name = "day09"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Yashasvi-webmob", email = "yashasvi.kaul@webmobinfo.ch" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "openai>=3.69.1",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+day09 = "day09:main"
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14.0"]
+build-backend = "uv_build"

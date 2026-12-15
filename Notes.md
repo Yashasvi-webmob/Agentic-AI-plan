@@ -3,6 +3,20 @@
 Things I actually found out while building, in plain words. Newest day first.
 
 ---
+## Day 9: Validate with Pydantic, retry with the errors as feedback
+
+**What I built:** `day09/models.py` has an `Incident` Pydantic model (same 6 fields as Day 8, `extra="forbid"`, `Literal` severity, `min_length=1` service, `datetime | None` start, rate 0-100 or null). `day09/extract_retry.py` validates each reply with `Incident.model_validate_json`. When it fails, it appends the bad reply and a list of the errors to the conversation and tries again, up to 3 attempts. It stops early on truncation or a refusal, and logs one line per attempt to `attempts.jsonl`.
+
+**Result (19 texts):** 7 ok on the first attempt, 12 ok on the second, none needed a third, none gave up. Tokens: 16,900 for the 19 first attempts, 9,460 for the 12 retries.
+
+**Things to remember**
+1. All 12 first-attempt failures were the same error, `Invalid JSON: expected value at line 1 column 1`: the reply didn't start with JSON (most likely the code fences from Day 8). Not one failed a field check (type, enum, range), so the schema in the prompt plus the default rules got the shape right every time.
+2. Feeding the errors back fixed all 12 on the second try, even though the message never says "remove the fences". The model has no memory, so the retry only works because the next call carries its bad answer and what was wrong with it.
+3. A retry costs less per call (about 90 output tokens vs 280, little reasoning needed) but has a bigger prompt (about 690 vs 595, the earlier answer rides along). In total the retries added 56% to the cost and 12 extra calls, for a problem that "no code fences" in the prompt or a 3-line fence strip would fix for free. Retries are a safety net for odd failures; fix a repeated failure at the source.
+4. Pydantic v2 names: `model_json_schema()`, `model_validate_json()`, `model_dump()`. `model_config` is only the settings dict. `Literal` comes from `typing`. A plain method on the model is never called; validators need `@field_validator`. Writing `int | float | None` with `ge`/`le` gives non-standard `"ge"`/`"le"` in the schema, `float | None` gives `minimum`/`maximum`.
+5. Text 15 (the request for DB credentials, refused on Day 8) didn't refuse this time and passed on attempt 2. The log doesn't keep the reply text, so I can't see what it said: log `content` next time.
+
+---
 ## Day 8: Structured outputs (JSON from messy text)
 
 **What I built:** `day08/extract.py` pulls 6 fields (service, severity, started_at, customer_impact, error_rate_pct, owner) out of 19 messy incident messages in `texts.jsonl`. With `--mode prompt` the output format is only asked for in the prompt; with `--mode schema` the schema is also passed as `response_format` (`json_schema`, `strict: True`). Each result is sorted into ok / truncated / not_json / bad_shape / api_error and saved in `results_<mode>.jsonl`.
