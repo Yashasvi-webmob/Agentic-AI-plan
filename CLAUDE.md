@@ -12,11 +12,20 @@ Full context, rationale, finalized decisions, and the canonical day-by-day plan:
 - Time budget: about 1 hour on weekdays, one 3–4 hour weekend session. Unfinished weekday tasks roll into the weekend.
 - LLM provider: Groq free tier via the OpenAI SDK (`base_url="https://api.groq.com/openai/v1"`, key in `.env` as `GROQ_API_KEY`), model `openai/gpt-oss-20b`. It's a reasoning model, so leave room in `max_tokens` for hidden reasoning tokens. I don't have a paid Claude API key, so adapt Anthropic-format examples to the OpenAI-compatible format.
 - In every script that calls a model, print `finish_reason` and `usage`.
-- Don’t write the full code for me; give hints and review what I   write.
+- Don’t write the full code for me; give hints and review what I write. Exception: when I explicitly ask for snippets or a whole function (e.g. "give me the whole main"), give working code, with a short explanation of each part.
+- When I ask "what does this do" or "explain simply", answer once, plainly and briefly, before going back to the task.
+- Before a long or rate-limited run (many model calls), review the script first, and suggest a small test run (e.g. the first 3 inputs).
+- I commit and push myself. Don't commit unless I ask; just tell me what is uncommitted.
+
+## Standing instructions
+
+When I give a standing instruction ("from now on", "always", a rule for how to help) or make a decision about the plan (pace, deadline, scope), write it into this file, in the section it belongs to. Don't keep it only in Claude's local memory folder: that folder stays on one machine, and I work on more than one.
+
 ## Repo layout
 
 - One folder per day: `day01/`, `day02/`, ... Weekend builds get their own folder (e.g. `week01-build/`).
-- `.env` holds `GROQ_API_KEY` and is never committed.
+- `.env` holds `GROQ_API_KEY` and is never committed. One `.env` in the repo root is enough: `load_dotenv()` searches upward from the script's folder. (`day08/` and `day09/` also have their own copies.)
+- Setup on a new machine is in `README.md`.
 
 ## Progress tracking
 
@@ -33,6 +42,10 @@ When I report finished work:
    - whether that's on track, plus one concrete fix if it isn't.
 
    Put one "Pace" line in the doc's Current status (or in `PROGRESS.md`), and give a sentence or two in chat. Baseline on Dec 7, 2026: 8/72 done, 1.33 units/week, projected finish about Nov 2027; needs about 3.3/week for full scope or 2.7/week for 80%.
+
+   The Apr 30 deadline was set by me on Dec 7, 2026. Less than full scope is acceptable; missing the date is not. If the projection passes Apr 30, propose cuts or compressions before letting it slip. When I commit to a target (e.g. "Days 9–14 by Friday"), note it in Current status and check it at the next progress report.
+
+   Why days ran long before Dec 7: depth beyond the task (extra experiment variants, test copies, long notes and log rows) and optional "open" items; each topic took 3–7 calendar days, plus an 18-day pause (Oct 30 – Nov 16). The rules below are the fix.
 
 ## Keeping days to about an hour
 
