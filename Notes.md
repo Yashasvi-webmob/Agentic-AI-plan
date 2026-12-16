@@ -3,6 +3,20 @@
 Things I actually found out while building, in plain words. Newest day first.
 
 ---
+## Day 10: Retries, backoff with jitter, idempotency
+
+**What I built:** `day10/call_retry.py`, a generic `call_with_retry(fn, *args, max_attempts, base, cap)` wrapper, tested against a fake `flaky_call` that randomly succeeds or raises 429 / 500 / timeout / 400. No real API calls.
+
+**Result:** with seed 42 and 5 attempts, 9 of 10 calls succeeded (some after 1–3 retries). One call I first counted as "gave up" was really a 400: my fake API raised `GaveUp` instead of `BadRequest`. With 2 attempts, 4 calls really gave up.
+
+**Things to remember**
+1. Retry only if the same request could work next time: 429, 5xx and timeouts yes; 400 and 401 no (my request is wrong, retrying just burns quota). `GaveUp` is my wrapper's own result after all attempts fail, never something the API raises.
+2. Exponential backoff with full jitter: the max wait doubles each try (`base * 2**attempt`, capped), and the real wait is random between 0 and that max, so many clients don't all retry at the same moment. 5 attempts means at most 4 sleeps, with no sleep after the last one.
+3. `retry-after` comes from the HTTP headers of the 429 error response (set by the API server), not from the model's reply. If the server sends it, use it instead of my own backoff. In the SDK: `e.response.headers.get("retry-after")`.
+4. The OpenAI SDK already retries 2 times by default. With my own wrapper, set `OpenAI(..., max_retries=0)`, or the retries multiply.
+5. Retrying a model call is safe (I just pay twice). Retrying a tool with side effects after a timeout can do the action twice; the fix is an idempotency key per action (Day 14).
+
+---
 ## Day 9: Validate with Pydantic, retry with the errors as feedback
 
 **What I built:** `day09/models.py` has an `Incident` Pydantic model (same 6 fields as Day 8, `extra="forbid"`, `Literal` severity, `min_length=1` service, `datetime | None` start, rate 0-100 or null). `day09/extract_retry.py` validates each reply with `Incident.model_validate_json`. When it fails, it appends the bad reply and a list of the errors to the conversation and tries again, up to 3 attempts. It stops early on truncation or a refusal, and logs one line per attempt to `attempts.jsonl`.
