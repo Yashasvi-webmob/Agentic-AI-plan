@@ -29,8 +29,11 @@ When I give a standing instruction ("from now on", "always", a rule for how to h
 
 ## Progress tracking
 
-The source of truth is the living doc "AI Agentic Learning: Daily Plan & Progress":
-https://claude.ai/artifact/1jeJSL6LVrPWyQB8pJnnHw (doc ID `05f439c5-a05c-4d47-ba44-061a40ee5262`)
+The source of truth is the living doc "AI Agentic Learning: Daily Plan & Progress".
+
+**Account move (Dec 18, 2026):** the original doc (https://claude.ai/artifact/1jeJSL6LVrPWyQB8pJnnHw, doc ID `05f439c5-a05c-4d47-ba44-061a40ee5262`) was on my old office Claude account, which I no longer have access to. A full Markdown copy as of Dec 18 is in `living-doc-snapshot.md` (rev 75, all week tables and the whole Progress log). On the new account: if no doc link is listed below, recreate the doc from `living-doc-snapshot.md` (same structure and content, not from scratch), then replace this paragraph with the new link and doc ID.
+
+New doc link: _(not created yet)_
 
 When I report finished work:
 1. If Claude Docs tools are available in this session, update the doc directly: mark the day in its week table (e.g. "Day 2 (done Oct 22)"), update the Current status section, and add a row at the top of the Progress log (Date | Day(s) | What was done | Notes / carried over).
